@@ -1,0 +1,44 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    container_name: psed-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: psed
+      POSTGRES_USER: psed
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgis-data:/var/lib/postgresql/data
+      - ./init-extensions.sql:/docker-entrypoint-initdb.d/10-extensions.sql:ro
+    # Leave port 5432 unpublished on the host.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U psed -d psed -w -c "SELECT postgis_version()" > /dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: psed-tailscale
+    restart: unless-stopped
+    network_mode: service:postgis
+    environment:
+      TS_HOSTNAME: psed-postgis
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    depends_on:
+      postgis:
+        condition: service_healthy
+
+volumes:
+  postgis-data:
+  tailscale-state:
